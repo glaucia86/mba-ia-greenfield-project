@@ -56,6 +56,12 @@ _Inherited constraints (not reopened):_
 
 **Decision:** A (BullMQ 6 + Valkey via `@nestjs/bullmq`)
 
+**Libraries:** `bullmq@6.7.12`, `@nestjs/bullmq@^11.0.5`
+
+**Revisions:**
+
+- 2026-12-12 — Libraries pinned (IC-1): `bullmq@6.7.12` (6.7.13 is under 7 days old) and `@nestjs/bullmq@^11.0.5` (same major as the installed `@nestjs/*` 11 line; peer range accepts bullmq 6). Queue server image `valkey/valkey:8-alpine`, pinned by digest at implementation. Rationale: Libraries field omitted at research; versions respect the 7-day release-age policy and the installed NestJS major.
+
 ---
 
 ## TD-02: Local S3-Compatible Storage Server
@@ -87,6 +93,14 @@ _Inherited constraints (not reopened):_
 
 **Decision:** A (MinIO server from Chainguard, pinned by digest)
 
+**Libraries:** —
+
+**Revisions:**
+
+- 2026-12-12 — MinIO image recorded (IC-1): `cgr.dev/chainguard/minio`, pinned by digest at implementation; no npm library (the app talks S3 via TD-03). Rationale: Libraries field omitted at research.
+- 2026-12-12 — Bucket provisioning fixed (AMB-7): a one-shot Compose init service (MinIO client `mc`) idempotently creates the main bucket and the dedicated test bucket (TD-15); `nestjs-api` and the worker wait on it via `depends_on: condition: service_completed_successfully`. The application never creates buckets (no `CreateBucket` permission; production buckets come from IaC). Rationale: least privilege and parity with production provisioning.
+- 2026-12-12 — Orphan multipart cleanup delegated to storage (OQ-2): MinIO does not support the `AbortIncompleteMultipartUpload` lifecycle rule (NotImplemented) but expires stale multipart uploads natively, so Compose sets `MINIO_API_STALE_UPLOADS_EXPIRY=24h` explicitly; production S3 uses an `AbortIncompleteMultipartUpload` (1 day) lifecycle rule owned by IaC. Purging abandoned `draft` rows is out of scope and becomes a separate task. Rationale: zero application code for a concern no Phase 03 capability mandates.
+
 ---
 
 ## TD-03: S3 Client SDK and Presigning Endpoint Topology
@@ -112,6 +126,12 @@ _Inherited constraints (not reopened):_
 **Recommendation:** **Option A (AWS SDK v3 with split endpoints)**. It is the production-target SDK, so local MinIO and real S3 run the same code path. The split endpoint (internal for I/O, public only for presigning) solves the Docker host-resolution problem without breaking the service-name rule. Tests running inside the container set `S3_PUBLIC_ENDPOINT` to the internal service name (see TD-15).
 
 **Decision:** A (AWS SDK v3 with split internal/public endpoints)
+
+**Libraries:** `@aws-sdk/client-s3@3.1184.0`, `@aws-sdk/s3-request-presigner@3.1184.0`
+
+**Revisions:**
+
+- 2026-12-12 — Libraries pinned (IC-1): `@aws-sdk/client-s3@3.1184.0`, `@aws-sdk/s3-request-presigner@3.1184.0` (both packages on the same version; 3.1189.0 is under 7 days old). Rationale: Libraries field omitted at research; version respects the 7-day release-age policy.
 
 ---
 
@@ -164,6 +184,16 @@ _Inherited constraints (not reopened):_
 **Recommendation:** **Option A (presigned S3 multipart)**. It is the only option where the API never touches video bytes, which is the core requirement of this phase, and it still delivers resumability through `ListParts`. Suggested parameters: a fixed part size (e.g. 64 MiB, so 10GB ≈ 160 parts, well under the 10,000-part limit), short-lived part URLs, and a `max size = 10GB` check at pre-registration. Depends on TD-03 (presigning endpoint) and TD-04 (keys).
 
 **Decision:** A (Presigned S3 multipart upload, direct-to-storage)
+
+**Libraries:** `@aws-sdk/client-s3@3.1184.0`, `@aws-sdk/s3-request-presigner@3.1184.0`
+
+**Revisions:**
+
+- 2026-12-12 — Libraries pinned (IC-1): `@aws-sdk/client-s3@3.1184.0`, `@aws-sdk/s3-request-presigner@3.1184.0` (multipart commands + `getSignedUrl` for part URLs). Rationale: Libraries field omitted at research.
+- 2026-12-12 — Pre-registration contract fixed (AMB-3): authenticated `POST /videos` takes `filename`, `sizeBytes` (1 byte to 10 GiB) and `contentType` (`video/mp4` or `video/webm`, TD-07). The video is owned by the uploader's channel (`videos.channel_id`, resolved from the user's 1:1 channel). `title` defaults to the filename without extension, truncated to 100 chars. `public_id` (TD-13) is generated at draft creation (unique-index collision regenerates). The response returns the video id, `public_id`, `uploadId`, `partSize` and `partCount`. Rationale: videos belong to channels (Fase 04 channel listing/public page) and title editing is Fase 04 scope.
+- 2026-12-12 — Multipart parameters fixed (AMB-5): fixed part size 64 MiB (10 GiB = 160 parts). Part URLs are signed on demand via owner-only `POST /videos/{id}/upload/parts` with `partNumbers[]` (max 100 per call, TTL 1h); the same response lists already-uploaded parts (`ListParts`) so clients can resume. `complete` (TD-06) checks that the `ListParts` total equals the declared `sizeBytes` before `CompleteMultipartUpload` and enqueueing; on mismatch it returns 422 with a domain code and the video stays `draft` so the client can retry. The real container format is verified by ffprobe (TD-07). Rationale: honors this TD's short-lived URLs and ListParts resumability.
+- 2026-12-12 — Throttling on video routes (ICC-1): `ThrottlerGuard` is registered as a global `APP_GUARD` (10 req/60s) in `AuthModule`, so `VideosController` carries `@SkipThrottle()` (same pattern as `AppController`). A separate bugfix task scopes the throttler to `AuthController` as phase-02-auth/TD-08 intended, then removes the skip. Rationale: avoids mixing a Phase 02 bugfix into Phase 03 while keeping uploads unthrottled.
+- 2026-12-12 — Draft persistence and source of truth fixed (AMB-9): the draft row persists `originalFilename`, `sizeBytes`, `mimeType` (from the declared `contentType`) and the multipart `uploadId`, all non-null from creation. `complete` verifies the real size (`ListParts`) against `sizeBytes`, which the worker never rewrites. The declared `contentType` is only a hint (see TD-09). Rationale: one writer per field; `originalFilename` feeds TD-14's download `Content-Disposition` and `uploadId` feeds `upload/parts` and `complete`.
 
 ---
 
@@ -253,6 +283,12 @@ _Inherited constraints (not reopened):_
 
 **Decision:** A (Same NestJS codebase, separate entrypoint and Compose service)
 
+**Libraries:** —
+
+**Revisions:**
+
+- 2026-12-12 — Affected subprojects fixed (AMB-2): `nestjs-project` only — API `VideosModule`, worker entrypoint, `videos` migration, Compose services (Valkey, MinIO, bucket init, worker). `next-frontend` has no Phase 03 work; the Cross-layer TDs only fix the HTTP contract. Note for the future frontend upload phase: the production S3 bucket needs CORS allowing `PUT` from the frontend origin and exposing `ETag` (MinIO has no bucket-level CORS; it is global, default `*`). Rationale: Phase 03 has no screen capability.
+
 ---
 
 ## TD-09: FFmpeg Integration and Thumbnail Frame Policy
@@ -283,6 +319,13 @@ _Inherited constraints (not reopened):_
 **Recommendation:** **Option A (system FFmpeg + `child_process` adapter)**. It avoids a deprecated wrapper and platform-binary pitfalls of the bind-mounted `node_modules`, and ffprobe's JSON is a clean typed boundary. Thumbnail policy: a single JPEG frame taken at ~10% of the duration (falling back to `0s` for very short videos), stored at the deterministic key from TD-04.
 
 **Decision:** A (System FFmpeg + `node:child_process` adapter; thumbnail at ~10% of duration)
+
+**Libraries:** —
+
+**Revisions:**
+
+- 2026-12-12 — Persisted metadata fixed (AMB-4): on `ready` the worker stores `durationMs` (int), `width` (int), `height` (int), `videoCodec` (varchar), `audioCodec` (varchar, nullable for audio-less files), `mimeType` (varchar) and `sizeBytes` (bigint with a number transformer — pg returns bigint as string; 10 GiB is below 2^53). All are nullable until `ready`; container format is omitted (redundant with `mimeType`) and raw ffprobe JSON is not stored. Rationale: persist only fields with a known consumer (player/grid, download, diagnostics).
+- 2026-12-12 — Worker write set fixed (AMB-9): the worker writes `durationMs`, `width`, `height`, `videoCodec` and `audioCodec`, and overwrites `mimeType` with the ffprobe-detected format when it is in the TD-07 allowlist (a declared/probed mismatch inside the allowlist is not an error); a format outside the allowlist fails as `UNSUPPORTED_FORMAT`. `sizeBytes` and `originalFilename` come from the draft (TD-05) and are not rewritten; only the probe-derived fields stay nullable until `ready`. Rationale: ffprobe is the real format verification (TD-07); rejecting a playable file mislabeled by the client brings no security benefit.
 
 ---
 
@@ -336,6 +379,12 @@ _Inherited constraints (not reopened):_
 
 **Decision:** A (Single processing-lifecycle enum `draft → processing → ready | failed`)
 
+**Libraries:** —
+
+**Revisions:**
+
+- 2026-12-12 — Phase boundary fixed (AMB-1): out of scope for Phase 03 — video metadata editing (title/description/category/custom thumbnail), visibility, draft-to-publication flow, channel management panel/listing and deletion (Fase 04); player, anonymous access and download button UI (Fase 05); transcoding/HLS, a reprocess endpoint and any screen. In scope addition: owner-only `GET /videos/{id}` returning status, metadata, `failureReason` and a presigned `thumbnailUrl` when `ready` (TD-14), which makes the async pipeline observable. Rationale: boundary derived from the Fase 04/05 capabilities in project-plan.md.
+
 ---
 
 ## TD-12: Processing Failure and Retry Policy
@@ -366,6 +415,12 @@ _Inherited constraints (not reopened):_
 **Recommendation:** **Option A (retries with backoff → terminal `failed`)**. It handles the realistic failure modes of a 10GB pipeline with BullMQ's native features and keeps the DB authoritative. Option C's reprocess endpoint can be proposed as a separate task if needed, since it has no capability in this phase.
 
 **Decision:** A (Automatic retries with exponential backoff, then terminal `failed`)
+
+**Libraries:** —
+
+**Revisions:**
+
+- 2026-12-12 — Retry parameters fixed (AMB-6): `attempts: 3`, exponential backoff with 10s base (10s, 20s). Permanent errors (format outside the allowlist, corrupt file, no video stream) are thrown as BullMQ `UnrecoverableError` and go straight to failed. On final failure the video is set to `failed` with `failureReason` as a short code (`UNSUPPORTED_FORMAT` | `CORRUPT_FILE` | `PROCESSING_ERROR`). `removeOnComplete`/`removeOnFail` are bounded so Valkey memory stays flat. Rationale: metadata + one frame takes seconds; transient faults are short blips; deterministic failures must not be retried.
 
 ---
 
@@ -428,6 +483,15 @@ _Inherited constraints (not reopened):_
 **Recommendation:** **Option A (presigned redirect, storage-served Range/206)**. It fulfils both streaming and download with one mechanism, keeps the API out of the byte path, and relies on the storage server's native `Range` support. Combined with TD-07 (browser-playable formats only), every `ready` video plays progressively in a standard HTML5 player.
 
 **Decision:** A (Presigned redirect; storage serves Range/206)
+
+**Libraries:** `@aws-sdk/client-s3@3.1184.0`, `@aws-sdk/s3-request-presigner@3.1184.0`
+
+**Revisions:**
+
+- 2026-12-12 — Libraries pinned (IC-1): `@aws-sdk/client-s3@3.1184.0`, `@aws-sdk/s3-request-presigner@3.1184.0` (`GetObjectCommand` + `getSignedUrl`). Rationale: Libraries field omitted at research.
+- 2026-12-12 — Phase 03 access rule fixed (OQ-1): stream, download and thumbnail are owner-only (global JWT guard + ownership check in the service); anyone else gets 404. Fase 04 adds visibility/publication and Fase 05 opens anonymous access (`@Public()` + visibility rule) without changing routes. Rationale: private by default; `ready` is not `published` (TD-11) and anonymous access is a Fase 05 deliverable.
+- 2026-12-12 — Delivery contract fixed (AMB-8): `GET /videos/{publicId}/stream` returns 302 to a presigned GET (TTL 1h); `GET /videos/{publicId}/download` returns 302 (TTL 15 min) with `ResponseContentDisposition: attachment` using the original filename (RFC 6266 `filename*` encoding). 302 responses carry `Cache-Control: no-store`. Not found, not `ready` or not owner returns 404 `VIDEO_NOT_FOUND`. The owner `GET /videos/{id}` includes a presigned `thumbnailUrl` (TTL 1h) when `ready`. Rationale: every Range request revalidates the signature (playback needs a longer TTL) while a download is validated only at start.
+- 2026-12-12 — Frontend consumption path fixed (ICC-2): the future frontend phase reaches these routes only through BFF Route Handlers that call NestJS with `fetch(..., { redirect: 'manual' })` and pass the 302 through, so bytes flow storage to browser and NestJS stays non-public. The backend contract is unchanged. Rationale: keeps the inherited strict-BFF model intact.
 
 ---
 

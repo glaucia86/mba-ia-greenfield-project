@@ -6,6 +6,7 @@ import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { configModuleOptions } from './config/config-module.options';
 import databaseConfig from './config/database.config';
+import { queueRootModule } from './queue/queue-root.module';
 import { VideosModule } from './videos/videos.module';
 
 @Module({
@@ -25,6 +26,7 @@ import { VideosModule } from './videos/videos.module';
         synchronize: false,
       }),
     }),
+    queueRootModule(),
     AuthModule,
     VideosModule,
   ],

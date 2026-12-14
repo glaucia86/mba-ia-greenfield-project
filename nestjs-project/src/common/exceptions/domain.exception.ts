@@ -48,3 +48,35 @@ export class TokenReuseDetectedException extends DomainException {
     );
   }
 }
+
+export class VideoNotFoundException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_FOUND', 404, 'Video not found');
+  }
+}
+
+export class UploadNotInProgressException extends DomainException {
+  constructor() {
+    super('UPLOAD_NOT_IN_PROGRESS', 409, 'Video upload is not in progress');
+  }
+}
+
+export class InvalidPartNumberException extends DomainException {
+  constructor(partCount: number) {
+    super(
+      'INVALID_PART_NUMBER',
+      400,
+      `Part numbers must be between 1 and ${partCount}`,
+    );
+  }
+}
+
+export class UploadSizeMismatchException extends DomainException {
+  constructor(expected: number, actual: number) {
+    super(
+      'UPLOAD_SIZE_MISMATCH',
+      422,
+      `Uploaded parts total ${actual} bytes, expected ${expected}`,
+    );
+  }
+}

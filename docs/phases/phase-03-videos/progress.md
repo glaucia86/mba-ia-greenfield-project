@@ -78,6 +78,7 @@
   - The TypeORM root connection was moved from `AppModule` into `src/database/database-root.module.ts` → `databaseRootModule()`, so the API and the worker share the same factory ("mesma fábrica"). The worker also reuses `queueRootModule()` from SI-03.7.
   - `nest start --watch` in `nestjs-api` and `video-worker` compile into the same bind-mounted `dist/` (`deleteOutDir: true`). Starting one wipes `dist/` while the other is running; Nest has already loaded its modules, so nothing broke, but the two watchers share the output directory. Consider separate outDirs if this causes trouble (out of scope).
   - `docker compose up -d` now also starts `video-worker`; the first watch compile in the container takes ~4 min on the Windows bind mount.
+  - Closing fix: `video-worker` now has `restart: unless-stopped`. On a fresh clone `node_modules` comes from the bind mount and does not exist yet, so the worker exited before `npm install` and never came back. Now it restarts until the dependencies exist. A manual `docker compose stop video-worker` still keeps it stopped.
 
 ### SI-03.9 — Implementar adaptadores de ffprobe e ffmpeg
 - **Status:** completed

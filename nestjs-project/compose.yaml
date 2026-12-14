@@ -12,6 +12,10 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      valkey:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
 
   db:
     image: postgres:17
@@ -33,4 +37,52 @@ services:
       - "1025:1025"
       - "8025:8025"
 
+  # valkey/valkey:8-alpine
+  valkey:
+    image: valkey/valkey@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
+  # cgr.dev/chainguard/minio:latest
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:9e0fad30710a7b9d362aeb2f730cf6b431906dd1a67ed8f21b092af81f3f1513
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+      - MINIO_API_STALE_UPLOADS_EXPIRY=24h
+    volumes:
+      - minio-data:/data
+
+  # cgr.dev/chainguard/minio-client:latest-dev (includes sh for the init script)
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:30f131db190799672a9af457cec3ab7fdd8661686c358d7871b64aa2ba7d2410
+    depends_on:
+      minio:
+        condition: service_started
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+      - S3_BUCKET=${S3_BUCKET}
+      - S3_TEST_BUCKET=${S3_TEST_BUCKET}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        attempts=0
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; do
+          attempts=$$((attempts + 1))
+          if [ "$$attempts" -ge 30 ]; then echo "minio not reachable"; exit 1; fi
+          sleep 1
+        done
+        mc mb --ignore-existing "local/$$S3_BUCKET" "local/$$S3_TEST_BUCKET"
+
+volumes:
+  minio-data:

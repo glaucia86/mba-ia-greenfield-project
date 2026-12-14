@@ -8,11 +8,11 @@ More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 ## Repository Structure
 
-This is a monorepo with two main areas:
+This is a monorepo with three main areas:
 
-- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express). Contains modules for users, channels, videos, comments, etc.
+- `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express) and the video worker. Contains the `auth`, `users`, `channels`, `mail`, `storage` and `videos` modules (plus shared `common`, `config`, `database`, `queue` and `swagger` code); the worker lives in `src/worker/` (entrypoint `src/worker.ts`). See `nestjs-project/CLAUDE.md` → "Videos".
 - `docs/` — Project documentation, architecture diagrams, and planning.
-- `next-frontend/` (Next.js) — not yet initialized
+- `next-frontend/` — Frontend (Next.js 16 App Router, React 19, BFF over `app/api/**`) with the Phase 01–02 screens; the video UI is not part of Phase 03. See `next-frontend/CLAUDE.md`.
 
 ## Architecture (C4 Container Diagram)
 
@@ -20,10 +20,10 @@ See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 
 - **Frontend** (Next.js) → calls API via REST, streams from Object Storage
 - **API** (Nest.js) → business rules, auth, reads/writes DB, uploads to storage, publishes jobs to queue, sends emails
-- **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
+- **Video Worker** (FFmpeg/ffprobe) → separate process and Compose service (`video-worker`); consumes jobs from queue, extracts metadata, generates the thumbnail, updates DB and storage
 - **Database** (PostgreSQL) → users, channels, videos, comments, likes
-- **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Object Storage** (S3-compatible; MinIO locally) → video files and thumbnails; clients upload and stream directly through presigned URLs
+- **Message Queue** (BullMQ on Valkey) → `video-processing` queue with the `process-video` job
 - **Email Service** (SMTP) → account confirmation and password recovery
 
 ## Docker Networking

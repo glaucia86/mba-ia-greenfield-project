@@ -8,11 +8,11 @@ More info in the project overview: [docs/project-plan.md](docs/project-plan.md)
 
 ## Repository Structure
 
-This is a monorepo with two main areas:
+This is a monorepo with three main areas:
 
 - `nestjs-project/` — Backend API (NestJS 11, TypeScript, Express) and the video worker. Contains the `auth`, `users`, `channels`, `mail`, `storage` and `videos` modules (plus shared `common`, `config`, `database`, `queue` and `swagger` code); the worker lives in `src/worker/` (entrypoint `src/worker.ts`). See `nestjs-project/CLAUDE.md` → "Videos".
 - `docs/` — Project documentation, architecture diagrams, and planning.
-- `next-frontend/` (Next.js) — not yet initialized
+- `next-frontend/` — Frontend (Next.js 16 App Router, React 19, BFF over `app/api/**`) with the Phase 01–02 screens; the video UI is not part of Phase 03. See `next-frontend/CLAUDE.md`.
 
 ## Architecture (C4 Container Diagram)
 

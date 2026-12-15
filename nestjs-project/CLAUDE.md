@@ -95,10 +95,10 @@ curl http://localhost:3000
 
 ### Test execution
 
-Integration and e2e suites share a single test database. They **must** be run with `--runInBand`:
+Integration and e2e suites share a single test database, the MinIO test bucket and the test queue prefix. They **must** run serially: the unit/integration Jest config sets `"maxWorkers": 1` (so `npm test`, `test:cov` and `test:watch` are serial as written) and `test:e2e` passes `--runInBand`:
 
 ```bash
-docker compose exec nestjs-api npm test -- --runInBand
+docker compose exec nestjs-api npm test         # already serial (maxWorkers: 1)
 docker compose exec nestjs-api npm run test:e2e   # already configured
 ```
 
@@ -132,6 +132,7 @@ These settings are required in `package.json` (jest config) and `test/jest-e2e.j
 
 - `setupFiles: ["dotenv/config"]` — without this, `.env` is not loaded inside the Jest process. `DB_HOST`, `JWT_SECRET`, etc. fall back to undefined or to the host's `localhost`, breaking container-to-container DNS.
 - `testRegex: '.*\\.(spec|integration-spec)\\.ts$'` — covers both unit (`*.spec.ts`) and integration (`*.integration-spec.ts`) suffixes.
+- `maxWorkers: 1` — runs the unit/integration suites one at a time. In parallel they race on the shared test database, bucket and queue (verified: plain `npm test` failed 4 tests before this setting).
 
 Do not add new test-file suffixes; if a new test type is needed, update the regex deliberately.
 
